@@ -7,6 +7,7 @@ import br.ufrn.dimap.pipeline.*;
 import br.ufrn.dimap.routing.IRouteRegistry;
 import br.ufrn.dimap.transport.IBeamDispatcher;
 import br.ufrn.dimap.transport.IBeamProtocol;
+import br.ufrn.dimap.transport.IBeamProtocolFactory;
 
 import java.util.function.Function;
 
@@ -26,7 +27,7 @@ public interface IAlienAppBuilder {
     IAlienAppBuilder addParameterBinder(IParameterBinder parameterBinder);
 
     IAlienAppBuilder useProtocol(IBeamProtocol protocol);
-    IAlienAppBuilder useProtocol(Function<IBeamDispatcher, IBeamProtocol> protocol);
+    IAlienAppBuilder useProtocol(IBeamProtocolFactory protocol);
     <THostedService extends IHostedService> IAlienAppBuilder addHostedServices(Class<THostedService> type);
     <THostedService extends IHostedService> IAlienAppBuilder addHostedServices(THostedService service);
 

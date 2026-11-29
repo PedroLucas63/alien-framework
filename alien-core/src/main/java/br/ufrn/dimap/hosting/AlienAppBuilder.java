@@ -49,12 +49,14 @@ import br.ufrn.dimap.star_map.StarMapManager;
 import br.ufrn.dimap.transport.HttpBeamProtocol;
 import br.ufrn.dimap.transport.IBeamDispatcher;
 import br.ufrn.dimap.transport.IBeamProtocol;
+import br.ufrn.dimap.transport.IBeamProtocolFactory;
 import br.ufrn.dimap.types.HttpVersion;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
 
 /**
@@ -74,11 +76,13 @@ public class AlienAppBuilder implements IAlienAppBuilder {
     private IExceptionHandler exceptionHandler;
     private final List<IParameterBinder> parameterBinders = new ArrayList<>();
     private IBeamProtocol protocol;
-    private Function<IBeamDispatcher, IBeamProtocol> protocolFactory;
+    private IBeamProtocolFactory protocolFactory;
     private final List<Class<? extends IHostedService>> hostedServicesTypes = new ArrayList<>();
     private final List<IHttpBodySerializer> bodySerializers = new ArrayList<>();
 
-    public AlienAppBuilder() {
+    public AlienAppBuilder(Class<?> clazz) {
+        Objects.requireNonNull(clazz, "Anchor class must not be null");
+
         this.spawningPoolManager = new SpawningPoolManager();
         this.configurationManager = new ConfigurationManager(spawningPoolManager);
         this.starMapManager = new StarMapManager();
@@ -93,7 +97,7 @@ public class AlienAppBuilder implements IAlienAppBuilder {
 
         configurationManager.addSource(new InternalConfigurationSource());
         loadDefaultJsonConfiguration();
-        registerCallerPackage();
+        AssemblyDiscovery.registerPackage(clazz);
     }
 
     private void loadDefaultJsonConfiguration() {
@@ -102,15 +106,6 @@ public class AlienAppBuilder implements IAlienAppBuilder {
         } catch (IllegalArgumentException ignored) {
             // appsettings.json is optional; ignore if absent on disk and in classpath resources.
         }
-    }
-
-    private static void registerCallerPackage() {
-        StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
-                .walk(frames -> frames
-                        .map(StackWalker.StackFrame::getDeclaringClass)
-                        .filter(type -> !AlienAppBuilder.class.isAssignableFrom(type))
-                        .findFirst())
-                .ifPresent(AssemblyDiscovery::registerPackage);
     }
 
     @Override
@@ -189,7 +184,7 @@ public class AlienAppBuilder implements IAlienAppBuilder {
     }
 
     @Override
-    public IAlienAppBuilder useProtocol(Function<IBeamDispatcher, IBeamProtocol> protocol) {
+    public IAlienAppBuilder useProtocol(IBeamProtocolFactory protocol) {
         this.protocolFactory = protocol;
         this.protocol = null;
         return this;
@@ -203,7 +198,6 @@ public class AlienAppBuilder implements IAlienAppBuilder {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public <THostedService extends IHostedService> IAlienAppBuilder addHostedServices(THostedService service) {
         spawningPoolManager.registerEternal(service);
         hostedServicesTypes.add((Class<? extends IHostedService>) service.getClass());
@@ -302,13 +296,14 @@ public class AlienAppBuilder implements IAlienAppBuilder {
         if (protocol != null) {
             return protocol;
         }
-        if (protocolFactory != null) {
-            return protocolFactory.apply(beamDispatcher);
-        }
 
         int port = configurationManager.tryGet("PORT")
                 .map(value -> Integer.parseInt(value.trim()))
                 .orElse(DEFAULT_PORT);
+
+        if (protocolFactory != null) {
+            return protocolFactory.create(beamDispatcher, port);
+        }
 
         return new HttpBeamProtocol(beamDispatcher, port);
     }

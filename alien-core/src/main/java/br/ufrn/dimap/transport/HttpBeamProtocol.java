@@ -19,6 +19,10 @@ public class HttpBeamProtocol implements IBeamProtocol {
         this.port = port;
     }
 
+    public static IBeamProtocolFactory getFactory() {
+        return HttpBeamProtocol::new;
+    }
+
     @Override
     public void start() {
         try (var httpListener = new HttpListener(port)) {

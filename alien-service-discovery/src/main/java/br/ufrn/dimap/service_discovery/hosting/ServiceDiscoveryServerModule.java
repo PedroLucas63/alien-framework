@@ -13,6 +13,11 @@ import br.ufrn.dimap.service_discovery.controllers.IServicesController;
 import br.ufrn.dimap.service_discovery.controllers.ServicesController;
 import br.ufrn.dimap.service_discovery.services.IServiceRegistry;
 import br.ufrn.dimap.service_discovery.services.ServiceRegistry;
+import br.ufrn.dimap.service_discovery.transport.IDiscoveryProtocol;
+import br.ufrn.dimap.transport.HttpBeamProtocol;
+import br.ufrn.dimap.transport.IBeamDispatcher;
+import br.ufrn.dimap.transport.IBeamProtocol;
+import br.ufrn.dimap.transport.IBeamProtocolFactory;
 import br.ufrn.dimap.types.HttpVersion;
 
 import java.util.List;
@@ -22,7 +27,6 @@ import java.util.Objects;
  * Configures the service discovery server registry, endpoints, and cleanup hosted service.
  */
 public class ServiceDiscoveryServerModule implements IAlienModule {
-
     private final HttpMessageOptions messageOptions;
 
     public ServiceDiscoveryServerModule() {

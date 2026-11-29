@@ -348,6 +348,12 @@ public class SpawningPoolManager implements IInversionOfControl, IServiceScopeFa
         ServiceKey instanceKey = new ServiceKey(type, name);
         ServiceDescriptor descriptor = createServiceDescriptor(instanceKey, lifecycleAnn);
         serviceDescriptors.put(instanceKey, descriptor);
+
+        for (Class<?> iType : type.getInterfaces()) {
+            ServiceKey interfaceKey = new ServiceKey(iType, name);
+            serviceDescriptors.put(interfaceKey, descriptor);
+        }
+
         postRegisterService(instanceKey, descriptor);
     }
 

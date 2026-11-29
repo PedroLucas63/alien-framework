@@ -7,6 +7,7 @@ import br.ufrn.dimap.transport.IBeamProtocol;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Default {@link IAlienApp} runtime coordinating hosted services and the transport protocol lifecycle.
@@ -18,6 +19,9 @@ public class AlienApp implements IAlienApp {
     private final IRouteRegistry routes;
     private final IBeamProtocol protocol;
     private final List<Class<? extends IHostedService>> hostedServicesTypes;
+
+    private final AtomicBoolean running = new AtomicBoolean(false);
+    private Thread shutdownHook;
 
     public AlienApp(
             IInversionOfControl services,
@@ -50,15 +54,35 @@ public class AlienApp implements IAlienApp {
 
     @Override
     public void start() {
+        if (!running.compareAndSet(false, true)) {
+            return;
+        }
+
         for (Class<? extends IHostedService> hostedServiceType : hostedServicesTypes) {
             IHostedService host = services.spawn(hostedServiceType);
             host.start();
         }
         protocol.start();
+
+        shutdownHook = new Thread(this::stop, "alien-shutdown-hook");
+        Runtime.getRuntime().addShutdownHook(shutdownHook);
     }
 
     @Override
     public void stop() {
+        if (!running.compareAndSet(true, false)) {
+            return;
+        }
+
+        if (shutdownHook != null) {
+            try {
+                Runtime.getRuntime().removeShutdownHook(shutdownHook);
+            } catch (IllegalStateException ignored) {
+                // ignored
+            }
+            shutdownHook = null;
+        }
+
         protocol.stop();
         for (int i = hostedServicesTypes.size() - 1; i >= 0; i--) {
             IHostedService host = services.spawn(hostedServicesTypes.get(i));

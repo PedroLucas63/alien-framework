@@ -23,6 +23,10 @@ public class UdpBeamProtocol implements IBeamProtocol {
         this.port = port;
     }
 
+    public static IBeamProtocolFactory getFactory() {
+        return UdpBeamProtocol::new;
+    }
+
     @Override
     public void start() {
         try (var datagramSocket = new DatagramSocket(port)) {
