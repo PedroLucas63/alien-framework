@@ -1,6 +1,11 @@
 package br.ufrn.dimap.pipeline;
 
+import br.ufrn.dimap.annotations.invocation.FireAndForget;
+import br.ufrn.dimap.annotations.invocation.SyncWithServer;
 import br.ufrn.dimap.dependency_injection.IInversionOfControl;
+import br.ufrn.dimap.dependency_injection.IServiceScope;
+import br.ufrn.dimap.dependency_injection.IServiceScopeFactory;
+import br.ufrn.dimap.dependency_injection.types.UserId;
 import br.ufrn.dimap.factories.HttpResponseFactory;
 import br.ufrn.dimap.pipeline.types.ProcessContext;
 import br.ufrn.dimap.types.HttpResponse;
@@ -9,6 +14,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * Default {@link IInvoker} implementation that instantiates controller classes via
@@ -16,31 +22,76 @@ import java.util.Objects;
  * value into an {@link HttpResponse}.
  */
 public class OvniInvoker implements IInvoker {
-
+    private final IServiceScopeFactory serviceScopeFactory;
     private final IInversionOfControl inversionOfControl;
     private final HttpResponseFactory responseFactory;
 
-    public OvniInvoker(IInversionOfControl inversionOfControl, HttpResponseFactory responseFactory) {
+    public OvniInvoker(
+            IServiceScopeFactory serviceScopeFactory,
+            IInversionOfControl inversionOfControl,
+            HttpResponseFactory responseFactory
+    ) {
+        this.serviceScopeFactory = serviceScopeFactory;
         this.inversionOfControl = inversionOfControl;
         this.responseFactory = responseFactory;
     }
 
     @Override
     public void invoke(ProcessContext context) {
-        Objects.requireNonNull(context.endpointDescriptor, "EndpointDescriptor must not be null");
+        var endpointDescriptor = Objects.requireNonNull(
+                context.endpointDescriptor,
+                "EndpointDescriptor must not be null"
+        );
 
+        switch (endpointDescriptor.invocationPattern()) {
+            case FireAndForget fireAndForget -> {
+                runAsync(context, null, null);
+                context.httpContext.response = responseFactory.noContent();
+            }
+            case SyncWithServer syncWithServer -> {
+                runAsync(context, null, null);
+                context.httpContext.response = responseFactory.accepted();
+            }
+            case null -> {
+                context.httpContext.response = adaptResponse(invokeMethod(context));
+            }
+            default -> {
+                throw new IllegalStateException(
+                        "Unsupported invocation pattern: " + endpointDescriptor.invocationPattern()
+                );
+            }
+        }
+    }
+
+    private void runAsync(ProcessContext context, Consumer<Object> onSuccess, Consumer<Throwable> onError) {
+        UserId userId = context.userId;
+        Thread.startVirtualThread(() -> {
+            try (IServiceScope scope = serviceScopeFactory.createScope(userId)) {
+                Object result = invokeMethod(context);
+                if (onSuccess != null) {
+                    onSuccess.accept(result);
+                }
+            } catch (Throwable t) {
+                if (onError != null) {
+                    onError.accept(t);
+                } else {
+                    t.printStackTrace(System.err);
+                }
+            }
+        });
+    }
+
+    private Object invokeMethod(ProcessContext context) {
         Method method = context.endpointDescriptor.methodFunction();
         Object[] parameters = context.methodParameters.toArray();
         Class<?> declaringType = method.getDeclaringClass();
 
-        Object result;
         try {
             if (Modifier.isStatic(method.getModifiers())) {
-                result = method.invoke(null, parameters);
-            } else {
-                Object instance = inversionOfControl.spawn(declaringType);
-                result = method.invoke(instance, parameters);
+                return method.invoke(null, parameters);
             }
+            Object instance = inversionOfControl.spawn(declaringType);
+            return method.invoke(instance, parameters);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
             if (cause instanceof RuntimeException runtime) {
@@ -53,8 +104,6 @@ public class OvniInvoker implements IInvoker {
         } catch (IllegalAccessException e) {
             throw new RuntimeException("Cannot access endpoint method: " + method.getName(), e);
         }
-
-        context.httpContext.response = adaptResponse(result);
     }
 
     private HttpResponse adaptResponse(Object result) {

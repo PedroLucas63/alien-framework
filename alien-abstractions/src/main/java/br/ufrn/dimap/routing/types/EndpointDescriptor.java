@@ -12,6 +12,7 @@ public record EndpointDescriptor(
         String pathPattern,
         Class<?> controllerType,
         Method methodFunction,
+        Annotation invocationPattern,
         List<Parameter> parameters,
         List<Annotation> metadata
 ) {

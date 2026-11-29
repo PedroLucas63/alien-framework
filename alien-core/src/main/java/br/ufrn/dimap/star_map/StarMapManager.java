@@ -1,6 +1,9 @@
 package br.ufrn.dimap.star_map;
 
 import br.ufrn.dimap.annotations.binding.Param;
+import br.ufrn.dimap.annotations.invocation.FireAndForget;
+import br.ufrn.dimap.annotations.invocation.InvocationPattern;
+import br.ufrn.dimap.annotations.invocation.SyncWithServer;
 import br.ufrn.dimap.annotations.routing.Controller;
 import br.ufrn.dimap.annotations.routing.MapRoute;
 import br.ufrn.dimap.discovery.AssemblyDiscovery;
@@ -61,6 +64,8 @@ public class StarMapManager implements IRouteRegistry, IRouteMatcher {
                 continue;
             }
 
+            Annotation invocationPattern = validateInvocationPattern(method);
+
             for (RouteMapping mapping : mappings) {
                 String routePath = stripLeadingSlashes(adjustPath(mapping.path(), method));
                 String parsedPath = routePath.isEmpty()
@@ -77,6 +82,7 @@ public class StarMapManager implements IRouteRegistry, IRouteMatcher {
                             parsedPath,
                             controllerType,
                             method,
+                            invocationPattern,
                             List.of(method.getParameters()),
                             List.of(method.getAnnotations())
                     );
@@ -94,6 +100,7 @@ public class StarMapManager implements IRouteRegistry, IRouteMatcher {
                 parsedPath,
                 descriptor.controllerType(),
                 descriptor.methodFunction(),
+                descriptor.invocationPattern(),
                 descriptor.parameters(),
                 descriptor.metadata()
         );
@@ -146,6 +153,32 @@ public class StarMapManager implements IRouteRegistry, IRouteMatcher {
         }
 
         return mappings;
+    }
+
+    private static Annotation validateInvocationPattern(Method method) {
+        List<Annotation> patterns = new ArrayList<>();
+        for (Annotation annotation : method.getAnnotations()) {
+            if (annotation.annotationType().isAnnotationPresent(InvocationPattern.class)) {
+                patterns.add(annotation);
+            }
+        }
+
+        if (patterns.size() > 1) {
+            throw new IllegalStateException("Multiple InvocationPattern annotations found on " + method.getName());
+        }
+
+        if (patterns.isEmpty()) {
+            return null;
+        }
+
+        Annotation pattern = patterns.getFirst();
+        if (pattern instanceof FireAndForget || pattern instanceof SyncWithServer) {
+            if (!method.getReturnType().equals(void.class)) {
+                throw new IllegalStateException("Invalid return in " + method.getName() + " by invocation pattern");
+            }
+        }
+
+        return pattern;
     }
 
     private static String readValueAttribute(Annotation annotation) {

@@ -125,6 +125,7 @@ public class ApiGatewayService implements IApiGatewayService {
                         pathPattern,
                         IApiGatewayService.class,
                         routeMethod,
+                        null,
                         List.of(routeMethod.getParameters()),
                         List.of()
                 );

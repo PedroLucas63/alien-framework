@@ -14,6 +14,7 @@ import br.ufrn.dimap.options.HttpMessageOptions;
 import br.ufrn.dimap.pipeline.IAfterInterceptor;
 import br.ufrn.dimap.pipeline.IBeforeInterceptor;
 import br.ufrn.dimap.pipeline.IExceptionHandler;
+import br.ufrn.dimap.pipeline.IInvoker;
 import br.ufrn.dimap.pipeline.IMiddleware;
 import br.ufrn.dimap.pipeline.IParameterBinder;
 import br.ufrn.dimap.pipeline.InterceptorPipeline;
@@ -234,14 +235,11 @@ public class AlienAppBuilder implements IAlienAppBuilder {
     public IAlienApp build() {
         ensureHttpResponseFactory();
         ensureControllersRegistered();
+        ensureDispatcher();
+        ensureProtocol();
+        ensureAlienApp();
 
-        return new AlienApp(
-                spawningPoolManager,
-                configurationManager,
-                starMapManager,
-                getConcreteProtocol(),
-                hostedServicesTypes
-        );
+        return spawningPoolManager.spawn(IAlienApp.class);
     }
 
     private void ensureHttpResponseFactory() {
@@ -290,62 +288,106 @@ public class AlienAppBuilder implements IAlienAppBuilder {
         return false;
     }
 
-    private IBeamProtocol getConcreteProtocol() {
-        IBeamDispatcher beamDispatcher = getConcreteDispatcher();
+    private void ensureProtocol() {
+        if (spawningPoolManager.contains(IBeamProtocol.class)) {
+            return;
+        }
+
+        IBeamDispatcher beamDispatcher = spawningPoolManager.spawn(IBeamDispatcher.class);
+        IBeamProtocol resolvedProtocol;
 
         if (protocol != null) {
-            return protocol;
+            resolvedProtocol = protocol;
+        } else {
+            int port = configurationManager.tryGet("PORT")
+                    .map(value -> Integer.parseInt(value.trim()))
+                    .orElse(DEFAULT_PORT);
+
+            resolvedProtocol = protocolFactory != null
+                    ? protocolFactory.create(beamDispatcher, port)
+                    : new HttpBeamProtocol(beamDispatcher, port);
         }
 
-        int port = configurationManager.tryGet("PORT")
-                .map(value -> Integer.parseInt(value.trim()))
-                .orElse(DEFAULT_PORT);
-
-        if (protocolFactory != null) {
-            return protocolFactory.create(beamDispatcher, port);
-        }
-
-        return new HttpBeamProtocol(beamDispatcher, port);
+        spawningPoolManager.registerEternal(IBeamProtocol.class, resolvedProtocol);
     }
 
-    private IBeamDispatcher getConcreteDispatcher() {
+    private void ensureDispatcher() {
         if (spawningPoolManager.contains(IBeamDispatcher.class)) {
-            return spawningPoolManager.spawn(IBeamDispatcher.class);
+            return;
         }
 
-        HttpResponseFactory responseFactory = spawningPoolManager.spawn(HttpResponseFactory.class);
-
-        List<IMiddleware> pipeline = new ArrayList<>();
-        pipeline.add(new ScopeMiddleware(spawningPoolManager));
-        pipeline.addAll(middlewares);
-        pipeline.add(new RoutingMiddleware(starMapManager, responseFactory));
-        MiddlewarePipeline middlewarePipeline = new MiddlewarePipeline(pipeline);
-
-        List<IAfterInterceptor> allAfterInterceptors = new ArrayList<>(afterInterceptors);
-        allAfterInterceptors.add(exceptionHandler != null
-                ? exceptionHandler
-                : new ExceptionInterceptor(responseFactory));
-        allAfterInterceptors.add(new AddSessionIdHeaderInterceptor());
-        allAfterInterceptors.add(new ProcessFinishInterceptor());
-
-        UniversalTranslator translator = getUniversalTranslator();
-        OvniInvoker invoker = new OvniInvoker(spawningPoolManager, responseFactory);
-        InterceptorPipeline interceptorPipeline = new InterceptorPipeline(
-                translator,
-                beforeInterceptors,
-                allAfterInterceptors,
-                invoker
-        );
-
-        RequestDispatcher dispatcher = new RequestDispatcher(middlewarePipeline, interceptorPipeline, responseFactory);
-        spawningPoolManager.registerEternal(IBeamDispatcher.class, dispatcher);
-        return dispatcher;
+        ensurePipelineComponents();
+        spawningPoolManager.registerEternal(IBeamDispatcher.class, RequestDispatcher.class);
     }
 
-    private UniversalTranslator getUniversalTranslator() {
-        if (parameterBinders.isEmpty()) {
-            addDefaultParameterBinders();
+    private void ensurePipelineComponents() {
+        if (!spawningPoolManager.contains(IExceptionHandler.class)) {
+            if (exceptionHandler != null) {
+                spawningPoolManager.registerEternal(IExceptionHandler.class, exceptionHandler);
+            } else {
+                spawningPoolManager.registerEternal(IExceptionHandler.class, ExceptionInterceptor.class);
+            }
         }
-        return new UniversalTranslator(parameterBinders);
+
+        registerEternalIfAbsent(ScopeMiddleware.class);
+        registerEternalIfAbsent(RoutingMiddleware.class);
+        registerEternalIfAbsent(AddSessionIdHeaderInterceptor.class);
+        registerEternalIfAbsent(ProcessFinishInterceptor.class);
+
+        if (!spawningPoolManager.contains(IInvoker.class)) {
+            spawningPoolManager.registerEternal(IInvoker.class, OvniInvoker.class);
+        }
+
+        if (!spawningPoolManager.contains(MiddlewarePipeline.class)) {
+            List<IMiddleware> pipeline = new ArrayList<>();
+            pipeline.add(spawningPoolManager.spawn(ScopeMiddleware.class));
+            pipeline.addAll(middlewares);
+            pipeline.add(spawningPoolManager.spawn(RoutingMiddleware.class));
+            spawningPoolManager.registerEternal(new MiddlewarePipeline(pipeline));
+        }
+
+        if (!spawningPoolManager.contains(UniversalTranslator.class)) {
+            if (parameterBinders.isEmpty()) {
+                addDefaultParameterBinders();
+            }
+            spawningPoolManager.registerEternal(new UniversalTranslator(parameterBinders));
+        }
+
+        if (!spawningPoolManager.contains(InterceptorPipeline.class)) {
+            List<IAfterInterceptor> allAfterInterceptors = new ArrayList<>(afterInterceptors);
+            allAfterInterceptors.add(spawningPoolManager.spawn(IExceptionHandler.class));
+            allAfterInterceptors.add(spawningPoolManager.spawn(AddSessionIdHeaderInterceptor.class));
+            allAfterInterceptors.add(spawningPoolManager.spawn(ProcessFinishInterceptor.class));
+
+            spawningPoolManager.registerEternal(new InterceptorPipeline(
+                    spawningPoolManager.spawn(UniversalTranslator.class),
+                    beforeInterceptors,
+                    allAfterInterceptors,
+                    spawningPoolManager.spawn(IInvoker.class)
+            ));
+        }
+    }
+
+    private void ensureAlienApp() {
+        if (spawningPoolManager.contains(IAlienApp.class)) {
+            return;
+        }
+
+        spawningPoolManager.registerEternal(
+                IAlienApp.class,
+                new AlienApp(
+                        spawningPoolManager,
+                        configurationManager,
+                        starMapManager,
+                        spawningPoolManager.spawn(IBeamProtocol.class),
+                        hostedServicesTypes
+                )
+        );
+    }
+
+    private void registerEternalIfAbsent(Class<?> type) {
+        if (!spawningPoolManager.contains(type)) {
+            spawningPoolManager.registerEternal(type);
+        }
     }
 }
