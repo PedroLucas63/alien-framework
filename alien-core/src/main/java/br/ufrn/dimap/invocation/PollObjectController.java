@@ -1,5 +1,6 @@
 package br.ufrn.dimap.invocation;
 
+import br.ufrn.dimap.annotations.binding.Param;
 import br.ufrn.dimap.annotations.routing.Controller;
 import br.ufrn.dimap.annotations.routing.MapGet;
 import br.ufrn.dimap.invocation.types.IStoredObject;
@@ -15,12 +16,12 @@ public class PollObjectController {
     }
 
     @MapGet("/{id}")
-    public IStoredObject.Instance get(UUID id) {
+    public IStoredObject.Instance get(@Param("id") UUID id) {
         return pollObjectManager.get(id);
     }
 
     @MapGet("/{id}/available")
-    public boolean available(UUID id) {
+    public boolean available(@Param("id") UUID id) {
         return pollObjectManager.isAvailable(id);
     }
 }

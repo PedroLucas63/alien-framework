@@ -33,6 +33,7 @@ import java.util.Set;
 public class StarMapManager implements IRouteRegistry, IRouteMatcher {
     private final Map<HttpMethod, RouteTree> methods = new EnumMap<>(HttpMethod.class);
     private final List<EndpointDescriptor> endpoints = new ArrayList<>();
+    private final Set<Class<?>> registeredControllers = new HashSet<>();
 
     private record RouteMapping(HttpMethod[] httpMethods, String path) {}
 
@@ -51,6 +52,10 @@ public class StarMapManager implements IRouteRegistry, IRouteMatcher {
 
     @Override
     public <TController> void registerController(Class<TController> controllerType) {
+        if (!registeredControllers.add(controllerType)) {
+            return;
+        }
+
         Controller controllerAnnotation = controllerType.getAnnotation(Controller.class);
         if (controllerAnnotation == null) {
             throw new IllegalStateException("Controller annotation could not be found on " + controllerType.getName());
