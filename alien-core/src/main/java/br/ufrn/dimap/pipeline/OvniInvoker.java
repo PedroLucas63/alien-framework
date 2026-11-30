@@ -1,12 +1,14 @@
 package br.ufrn.dimap.pipeline;
 
 import br.ufrn.dimap.annotations.invocation.FireAndForget;
+import br.ufrn.dimap.annotations.invocation.PollObject;
 import br.ufrn.dimap.annotations.invocation.SyncWithServer;
 import br.ufrn.dimap.dependency_injection.IInversionOfControl;
 import br.ufrn.dimap.dependency_injection.IServiceScope;
 import br.ufrn.dimap.dependency_injection.IServiceScopeFactory;
 import br.ufrn.dimap.dependency_injection.types.UserId;
 import br.ufrn.dimap.factories.HttpResponseFactory;
+import br.ufrn.dimap.invocation.IPollObjectManager;
 import br.ufrn.dimap.pipeline.types.ProcessContext;
 import br.ufrn.dimap.types.HttpResponse;
 
@@ -25,13 +27,16 @@ public class OvniInvoker implements IInvoker {
     private final IServiceScopeFactory serviceScopeFactory;
     private final IInversionOfControl inversionOfControl;
     private final HttpResponseFactory responseFactory;
+    private final IPollObjectManager<?> pollObjectManager;
 
     public OvniInvoker(
             IServiceScopeFactory serviceScopeFactory,
+            IPollObjectManager<?> pollObjectManager,
             IInversionOfControl inversionOfControl,
             HttpResponseFactory responseFactory
     ) {
         this.serviceScopeFactory = serviceScopeFactory;
+        this.pollObjectManager = pollObjectManager;
         this.inversionOfControl = inversionOfControl;
         this.responseFactory = responseFactory;
     }
@@ -52,6 +57,9 @@ public class OvniInvoker implements IInvoker {
                 runAsync(context, null, null);
                 context.httpContext.response = responseFactory.accepted();
             }
+            case PollObject pollObject -> {
+                handlePollObject(pollObjectManager, context);
+            }
             case null -> {
                 context.httpContext.response = adaptResponse(invokeMethod(context));
             }
@@ -61,6 +69,19 @@ public class OvniInvoker implements IInvoker {
                 );
             }
         }
+    }
+
+    private <TObjectId> void handlePollObject(IPollObjectManager<TObjectId> manager, ProcessContext context) {
+        TObjectId id = manager.register();
+        runAsync(
+                context,
+                object -> manager.registerObject(id, object),
+                throwable -> {
+                    manager.unregister(id);
+                    throwable.printStackTrace(System.err);
+                }
+        );
+        context.httpContext.response = responseFactory.accepted(id, "/__poll/" + id);
     }
 
     private void runAsync(ProcessContext context, Consumer<Object> onSuccess, Consumer<Throwable> onError) {
