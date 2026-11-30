@@ -10,6 +10,9 @@ import br.ufrn.dimap.discovery.AssemblyDiscovery;
 import br.ufrn.dimap.dependency_injection.IInversionOfControl;
 import br.ufrn.dimap.dependency_injection.IServiceScopeFactory;
 import br.ufrn.dimap.factories.HttpResponseFactory;
+import br.ufrn.dimap.invocation.IPollObjectManager;
+import br.ufrn.dimap.invocation.PollObjectController;
+import br.ufrn.dimap.invocation.PollObjectManager;
 import br.ufrn.dimap.options.HttpMessageOptions;
 import br.ufrn.dimap.pipeline.IAfterInterceptor;
 import br.ufrn.dimap.pipeline.IBeforeInterceptor;
@@ -93,8 +96,12 @@ public class AlienAppBuilder implements IAlienAppBuilder {
         spawningPoolManager.registerEternal(IConfiguration.class, configurationManager);
         spawningPoolManager.registerEternal(IRouteRegistry.class, starMapManager);
         spawningPoolManager.registerEternal(IRouteMatcher.class, starMapManager);
+        spawningPoolManager.registerEternal(IPollObjectManager.class, PollObjectManager.class);
 
         addHostedServices(PassivateHosted.class);
+        addHostedServices(RemovePollObjectsHosted.class);
+
+        starMapManager.registerController(PollObjectController.class);
 
         configurationManager.addSource(new InternalConfigurationSource());
         loadDefaultJsonConfiguration();
