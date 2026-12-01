@@ -9,10 +9,9 @@ import br.ufrn.dimap.configuration.sources.JsonConfigurationSource;
 import br.ufrn.dimap.discovery.AssemblyDiscovery;
 import br.ufrn.dimap.dependency_injection.IInversionOfControl;
 import br.ufrn.dimap.dependency_injection.IServiceScopeFactory;
+import br.ufrn.dimap.factories.HttpRequestFactory;
 import br.ufrn.dimap.factories.HttpResponseFactory;
-import br.ufrn.dimap.invocation.IPollObjectManager;
-import br.ufrn.dimap.invocation.PollObjectController;
-import br.ufrn.dimap.invocation.PollObjectManager;
+import br.ufrn.dimap.invocation.*;
 import br.ufrn.dimap.options.HttpMessageOptions;
 import br.ufrn.dimap.pipeline.IAfterInterceptor;
 import br.ufrn.dimap.pipeline.IBeforeInterceptor;
@@ -97,6 +96,7 @@ public class AlienAppBuilder implements IAlienAppBuilder {
         spawningPoolManager.registerEternal(IRouteRegistry.class, starMapManager);
         spawningPoolManager.registerEternal(IRouteMatcher.class, starMapManager);
         spawningPoolManager.registerEternal(IPollObjectManager.class, PollObjectManager.class);
+        spawningPoolManager.registerEternal(IResultCallbackHandler.class, ResultCallbackHandler.class);
 
         addHostedServices(PassivateHosted.class);
         addHostedServices(RemovePollObjectsHosted.class);
@@ -240,7 +240,9 @@ public class AlienAppBuilder implements IAlienAppBuilder {
 
     @Override
     public IAlienApp build() {
+        ensureHttpMessageOptions();
         ensureHttpResponseFactory();
+        ensureHttpRequestFactory();
         ensureControllersRegistered();
         ensureDispatcher();
         ensureProtocol();
@@ -249,8 +251,8 @@ public class AlienAppBuilder implements IAlienAppBuilder {
         return spawningPoolManager.spawn(IAlienApp.class);
     }
 
-    private void ensureHttpResponseFactory() {
-        if (spawningPoolManager.contains(HttpResponseFactory.class)) {
+    private void ensureHttpMessageOptions() {
+        if (spawningPoolManager.contains(HttpMessageOptions.class)) {
             return;
         }
         if (bodySerializers.isEmpty()) {
@@ -262,8 +264,23 @@ public class AlienAppBuilder implements IAlienAppBuilder {
                 .withBodySerializers(bodySerializers)
                 .build();
 
-        HttpResponseFactory responseFactory = new HttpResponseFactory(messageOptions);
-        spawningPoolManager.registerEternal(responseFactory);
+        spawningPoolManager.registerEternal(messageOptions);
+    }
+
+    private void ensureHttpResponseFactory() {
+        if (spawningPoolManager.contains(HttpResponseFactory.class)) {
+            return;
+        }
+
+        spawningPoolManager.registerEternal(HttpResponseFactory.class);
+    }
+
+    private void ensureHttpRequestFactory() {
+        if (spawningPoolManager.contains(HttpRequestFactory.class)) {
+            return;
+        }
+
+        spawningPoolManager.registerEternal(HttpRequestFactory.class);
     }
 
     private void ensureControllersRegistered() {

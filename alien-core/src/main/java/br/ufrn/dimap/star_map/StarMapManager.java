@@ -1,10 +1,7 @@
 package br.ufrn.dimap.star_map;
 
 import br.ufrn.dimap.annotations.binding.Param;
-import br.ufrn.dimap.annotations.invocation.FireAndForget;
-import br.ufrn.dimap.annotations.invocation.InvocationPattern;
-import br.ufrn.dimap.annotations.invocation.PollObject;
-import br.ufrn.dimap.annotations.invocation.SyncWithServer;
+import br.ufrn.dimap.annotations.invocation.*;
 import br.ufrn.dimap.annotations.routing.Controller;
 import br.ufrn.dimap.annotations.routing.MapRoute;
 import br.ufrn.dimap.discovery.AssemblyDiscovery;
@@ -182,8 +179,10 @@ public class StarMapManager implements IRouteRegistry, IRouteMatcher {
             if (!method.getReturnType().equals(void.class)) {
                 throw new IllegalStateException("Invalid return in " + method.getName() + " by invocation pattern");
             }
-        } else if (pattern instanceof PollObject && method.getReturnType().equals(void.class)) {
-            throw new IllegalStateException("Invalid return in " + method.getName() + " by invocation pattern");
+        } else if (pattern instanceof PollObject || pattern instanceof ResultCallback) {
+            if (method.getReturnType().equals(void.class)) {
+                throw new IllegalStateException("Invalid return in " + method.getName() + " by invocation pattern");
+            }
         }
 
         return pattern;

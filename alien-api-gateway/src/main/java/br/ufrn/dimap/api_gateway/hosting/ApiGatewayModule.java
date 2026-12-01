@@ -30,41 +30,17 @@ public class ApiGatewayModule implements IAlienModule {
 
     private final Class<? extends IDiscoveryProtocol> discoveryProtocolType;
     private final Class<? extends IRedirectProtocol> redirectProtocolType;
-    private final HttpMessageOptions messageOptions;
 
     public ApiGatewayModule(
             Class<? extends IDiscoveryProtocol> discoveryProtocolType,
             Class<? extends IRedirectProtocol> redirectProtocolType
     ) {
-        this(
-                discoveryProtocolType,
-                redirectProtocolType,
-                HttpMessageOptions.builder()
-                        .withVersion(HttpVersion.Http1_1)
-                        .withBodySerializers(List.of(new TextBodySerializer(), new JsonBodySerializer()))
-                        .build()
-        );
-    }
-
-    public ApiGatewayModule(
-            Class<? extends IDiscoveryProtocol> discoveryProtocolType,
-            Class<? extends IRedirectProtocol> redirectProtocolType,
-            HttpMessageOptions messageOptions
-    ) {
-        this.discoveryProtocolType = Objects.requireNonNull(
-                discoveryProtocolType, "discoveryProtocolType must not be null"
-        );
-        this.redirectProtocolType = Objects.requireNonNull(
-                redirectProtocolType, "redirectProtocolType must not be null"
-        );
-        this.messageOptions = Objects.requireNonNull(messageOptions, "messageOptions must not be null");
+        this.discoveryProtocolType = discoveryProtocolType;
+        this.redirectProtocolType = redirectProtocolType;
     }
 
     @Override
     public void configure(IAlienAppBuilder builder) {
-        ensureHttpRequestFactory(builder);
-        ensureHttpResponseFactory(builder);
-
         builder.getConfiguration().addSource(new EnvConfigurationSource());
 
         ConfigurationProperties annotation = ServiceDiscoveryConsumerConfig.class
@@ -88,19 +64,5 @@ public class ApiGatewayModule implements IAlienModule {
         builder.getServices().registerEternal(IApiGatewayService.class, ApiGatewayService.class);
 
         builder.addHostedServices(ApiGatewayConsumeDiscoveryHosted.class);
-    }
-
-    private void ensureHttpRequestFactory(IAlienAppBuilder builder) {
-        if (builder.getServices().contains(HttpRequestFactory.class)) {
-            return;
-        }
-        builder.getServices().registerEternal(new HttpRequestFactory(messageOptions));
-    }
-
-    private void ensureHttpResponseFactory(IAlienAppBuilder builder) {
-        if (builder.getServices().contains(HttpResponseFactory.class)) {
-            return;
-        }
-        builder.getServices().registerEternal(new HttpResponseFactory(messageOptions));
     }
 }

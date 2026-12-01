@@ -2,6 +2,7 @@ package br.ufrn.dimap.pipeline;
 
 import br.ufrn.dimap.annotations.invocation.FireAndForget;
 import br.ufrn.dimap.annotations.invocation.PollObject;
+import br.ufrn.dimap.annotations.invocation.ResultCallback;
 import br.ufrn.dimap.annotations.invocation.SyncWithServer;
 import br.ufrn.dimap.dependency_injection.IInversionOfControl;
 import br.ufrn.dimap.dependency_injection.IServiceScope;
@@ -9,6 +10,7 @@ import br.ufrn.dimap.dependency_injection.IServiceScopeFactory;
 import br.ufrn.dimap.dependency_injection.types.UserId;
 import br.ufrn.dimap.factories.HttpResponseFactory;
 import br.ufrn.dimap.invocation.IPollObjectManager;
+import br.ufrn.dimap.invocation.IResultCallbackHandler;
 import br.ufrn.dimap.pipeline.types.ProcessContext;
 import br.ufrn.dimap.types.HttpResponse;
 
@@ -28,15 +30,18 @@ public class OvniInvoker implements IInvoker {
     private final IInversionOfControl inversionOfControl;
     private final HttpResponseFactory responseFactory;
     private final IPollObjectManager<?> pollObjectManager;
+    private final IResultCallbackHandler resultCallbackHandler;
 
     public OvniInvoker(
             IServiceScopeFactory serviceScopeFactory,
             IPollObjectManager<?> pollObjectManager,
+            IResultCallbackHandler resultCallbackHandler,
             IInversionOfControl inversionOfControl,
             HttpResponseFactory responseFactory
     ) {
         this.serviceScopeFactory = serviceScopeFactory;
         this.pollObjectManager = pollObjectManager;
+        this.resultCallbackHandler = resultCallbackHandler;
         this.inversionOfControl = inversionOfControl;
         this.responseFactory = responseFactory;
     }
@@ -60,6 +65,9 @@ public class OvniInvoker implements IInvoker {
             case PollObject pollObject -> {
                 handlePollObject(pollObjectManager, context);
             }
+            case ResultCallback resultCallback -> {
+                handleResultCallback(context);
+            }
             case null -> {
                 context.httpContext.response = adaptResponse(invokeMethod(context));
             }
@@ -82,6 +90,15 @@ public class OvniInvoker implements IInvoker {
                 }
         );
         context.httpContext.response = responseFactory.accepted(id, "/__poll/" + id);
+    }
+
+    private void handleResultCallback(ProcessContext context) {
+        runAsync(
+                context,
+                object -> resultCallbackHandler.handle(context, object),
+                throwable -> resultCallbackHandler.handle(context, throwable.getMessage())
+        );
+        context.httpContext.response = responseFactory.accepted();
     }
 
     private void runAsync(ProcessContext context, Consumer<Object> onSuccess, Consumer<Throwable> onError) {
